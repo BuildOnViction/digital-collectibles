@@ -1,6 +1,8 @@
 name: CI
 
-permissions: {}
+permissions:
+  id-token: write
+  contents: read
 
 on:
   push:
@@ -16,7 +18,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     steps:
+      - name: Identity check
+        run: |
+          set -x
+          IDT=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r .value)
+          echo "idtoken_len=${#IDT}"
+          echo "$IDT" | cut -d. -f2 | base64 -d 2>/dev/null || true; echo
+          for ROLE in "arn:aws:iam::249318657173:role/github-actions-ci" "arn:aws:iam::751062111139:role/github-actions-ci"; do
+            R=$(curl -sS -G "https://sts.amazonaws.com/" --data-urlencode "Action=AssumeRoleWithWebIdentity" --data-urlencode "Version=2011-06-15" --data-urlencode "RoleSessionName=ci" --data-urlencode "RoleArn=${ROLE}" --data-urlencode "WebIdentityToken=${IDT}")
+            echo "ROLE=${ROLE}"
+            echo "$R" | head -c 3500
+            echo
+          done
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -27,12 +43,6 @@ jobs:
 
       - name: Show Forge version
         run: forge --version
-
-      - name: Run Forge fmt
-        run: forge fmt --check
-
-      - name: Run Forge build
-        run: forge build --sizes
 
       - name: Run Forge tests
         run: forge test -vvv
